@@ -2,6 +2,9 @@ package com.jarvis.ai
 
 import android.Manifest
 import android.app.Activity
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.provider.ContactsContract
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -121,7 +124,7 @@ class MainActivity : Activity() {
     private fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
     private fun askPermissions() {
-        val missing = arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE).filterNot { has(it) }
+        val missing = arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS).filterNot { has(it) }
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 410)
     }
 
@@ -149,6 +152,59 @@ class MainActivity : Activity() {
             true
         } catch (_: Exception) { false }
     }
+
+
+    fun saveContact(name: String, number: String): Boolean {
+        val cleanName = name.trim().take(100)
+        val cleanNumber = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        if (cleanName.isBlank() || cleanNumber.isBlank() || cleanNumber.length > 20) return false
+        return try {
+            val intent = Intent(Intent.ACTION_INSERT).apply {
+                type = ContactsContract.Contacts.CONTENT_TYPE
+                putExtra(ContactsContract.Intents.Insert.NAME, cleanName)
+                putExtra(ContactsContract.Intents.Insert.PHONE, cleanNumber)
+                putExtra(ContactsContract.Intents.Insert.PHONE_TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    fun dialContact(name: String): Boolean {
+        if (!has(Manifest.permission.READ_CONTACTS) || name.isBlank()) return false
+        return try {
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+                arrayOf("%${name.take(80)}%"),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+                if (!cursor.moveToFirst()) return false
+                dialNumber(cursor.getString(0) ?: return false)
+            } ?: false
+        } catch (_: Exception) { false }
+    }
+
+    fun requestDeviceAdmin() {
+        val component = ComponentName(this, JarvisDeviceAdminReceiver::class.java)
+        val manager = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!manager.isAdminActive(component)) {
+            startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
+                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "JARVIS ला तुमच्या सांगण्यावरून फोन लॉक करण्याची परवानगी द्या."))
+        }
+    }
+
+    fun lockPhone(): Boolean {
+        val component = ComponentName(this, JarvisDeviceAdminReceiver::class.java)
+        val manager = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!manager.isAdminActive(component)) { requestDeviceAdmin(); return false }
+        return try { manager.lockNow(); true } catch (_: Exception) { false }
+    }
+
+    fun showUnlockScreen(): Boolean = try {
+        startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: Exception) { false }
 
     fun composeSms(number: String, message: String): Boolean {
         val cleaned = number.filter { it.isDigit() || it == '+' }
@@ -204,6 +260,11 @@ class JarvisNativeBridge(private val a: MainActivity) {
     @JavascriptInterface fun typeText(text: String): Boolean = JarvisAccessibilityService.instance?.typeText(text.take(2000)) ?: false
     @JavascriptInterface fun openApp(packageName: String): Boolean = a.openApp(packageName)
     @JavascriptInterface fun dialNumber(number: String): Boolean = a.dialNumber(number)
+    @JavascriptInterface fun saveContact(name: String, number: String): Boolean = a.saveContact(name, number)
+    @JavascriptInterface fun dialContact(name: String): Boolean = a.dialContact(name)
+    @JavascriptInterface fun lockPhone(): Boolean = a.lockPhone()
+    @JavascriptInterface fun requestDeviceAdmin() { a.runOnUiThread { a.requestDeviceAdmin() } }
+    @JavascriptInterface fun showUnlockScreen(): Boolean = a.showUnlockScreen()
     @JavascriptInterface fun composeSms(number: String, message: String): Boolean = a.composeSms(number, message)
     @JavascriptInterface fun composeWhatsApp(number: String, message: String): Boolean = a.composeWhatsApp(number, message)
     @JavascriptInterface fun openCamera(): Boolean = a.openCamera()
