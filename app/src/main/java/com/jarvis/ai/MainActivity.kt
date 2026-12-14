@@ -2,20 +2,62 @@ package com.jarvis.ai
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.telephony.PhoneNumberUtils
 import android.webkit.*
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private var receiverRegistered = false
     private val host = "ais-dev-d7uuuexy5ziyyoyrqhexrr-792815373543.asia-northeast1.run.app"
+
+    private val nativeEventReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            intent ?: return
+            val type: String
+            val payload = JSONObject()
+            when (intent.action) {
+                JarvisListeningService.ACTION_RECOGNIZED -> {
+                    type = "speech"
+                    payload.put("text", intent.getStringExtra(JarvisListeningService.EXTRA_TEXT).orEmpty())
+                }
+                JarvisListeningService.ACTION_PARTIAL -> {
+                    type = "speech-partial"
+                    payload.put("text", intent.getStringExtra(JarvisListeningService.EXTRA_TEXT).orEmpty())
+                }
+                JarvisListeningService.ACTION_STATUS -> {
+                    type = "speech-status"
+                    payload.put("text", intent.getStringExtra(JarvisListeningService.EXTRA_TEXT).orEmpty())
+                }
+                JarvisNotificationListener.ACTION_NOTIFICATION -> {
+                    type = "notification"
+                    payload.put("packageName", intent.getStringExtra(JarvisNotificationListener.EXTRA_PACKAGE).orEmpty())
+                    payload.put("title", intent.getStringExtra(JarvisNotificationListener.EXTRA_TITLE).orEmpty())
+                    payload.put("text", intent.getStringExtra(JarvisNotificationListener.EXTRA_TEXT).orEmpty())
+                    payload.put("postedAt", intent.getLongExtra(JarvisNotificationListener.EXTRA_POST_TIME, 0L))
+                }
+                else -> return
+            }
+            val detail = JSONObject().put("type", type).put("data", payload)
+            val js = "window.dispatchEvent(new CustomEvent('jarvis:native-event',{detail:$detail}));" +
+                "if(window.jarvisOnNativeEvent){window.jarvisOnNativeEvent($detail);}"
+            runOnUiThread {
+                if (::webView.isInitialized && webView.url?.startsWith("https://$host") == true) {
+                    webView.evaluateJavascript(js, null)
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,9 +93,22 @@ class MainActivity : Activity() {
                 }
             }
         }
+        registerNativeReceiver()
         askPermissions()
         startListeningIfAllowed()
         if (savedInstanceState == null) webView.loadUrl("https://$host/") else webView.restoreState(savedInstanceState)
+    }
+
+    private fun registerNativeReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(JarvisListeningService.ACTION_RECOGNIZED)
+            addAction(JarvisListeningService.ACTION_PARTIAL)
+            addAction(JarvisListeningService.ACTION_STATUS)
+            addAction(JarvisNotificationListener.ACTION_NOTIFICATION)
+        }
+        ContextCompat.registerReceiver(this, nativeEventReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiverRegistered = true
     }
 
     private fun startListeningIfAllowed() {
@@ -99,8 +154,17 @@ class MainActivity : Activity() {
         val cleaned = number.filter { it.isDigit() || it == '+' }
         if (cleaned.isBlank() || cleaned.length > 20) return false
         return try {
-            val uri = Uri.fromParts("smsto", cleaned, null)
-            startActivity(Intent(Intent.ACTION_SENDTO, uri).putExtra("sms_body", message.take(2000)))
+            startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", cleaned, null)).putExtra("sms_body", message.take(2000)))
+            true
+        } catch (_: Exception) { false }
+    }
+
+    fun composeWhatsApp(number: String, message: String): Boolean {
+        val digits = number.filter { it.isDigit() }
+        if (digits.length !in 10..15 || message.isBlank()) return false
+        return try {
+            val uri = Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message.take(2000)))
+            startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp"))
             true
         } catch (_: Exception) { false }
     }
@@ -112,7 +176,17 @@ class MainActivity : Activity() {
 
     fun goBackFromBridge() { runOnUiThread { if (webView.canGoBack()) webView.goBack() else finish() } }
     fun openAccessibilitySettings() { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+    fun openNotificationAccessSettings() { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
     fun showBridgeMessage(m: String) { runOnUiThread { Toast.makeText(this, m.take(180), Toast.LENGTH_SHORT).show() } }
+
+    override fun onDestroy() {
+        if (receiverRegistered) {
+            try { unregisterReceiver(nativeEventReceiver) } catch (_: Exception) {}
+            receiverRegistered = false
+        }
+        if (::webView.isInitialized) webView.destroy()
+        super.onDestroy()
+    }
 
     override fun onSaveInstanceState(out: Bundle) { webView.saveState(out); super.onSaveInstanceState(out) }
     @Deprecated("Deprecated") override fun onBackPressed() { if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed() }
@@ -131,7 +205,9 @@ class JarvisNativeBridge(private val a: MainActivity) {
     @JavascriptInterface fun openApp(packageName: String): Boolean = a.openApp(packageName)
     @JavascriptInterface fun dialNumber(number: String): Boolean = a.dialNumber(number)
     @JavascriptInterface fun composeSms(number: String, message: String): Boolean = a.composeSms(number, message)
+    @JavascriptInterface fun composeWhatsApp(number: String, message: String): Boolean = a.composeWhatsApp(number, message)
     @JavascriptInterface fun openCamera(): Boolean = a.openCamera()
     @JavascriptInterface fun openAccessibilitySettings() { a.runOnUiThread { a.openAccessibilitySettings() } }
+    @JavascriptInterface fun openNotificationAccessSettings() { a.runOnUiThread { a.openNotificationAccessSettings() } }
     @JavascriptInterface fun showMessage(message: String) { a.showBridgeMessage(message) }
 }
