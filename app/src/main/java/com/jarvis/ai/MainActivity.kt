@@ -177,7 +177,9 @@ class MainActivity : Activity() {
     private fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
     private fun askPermissions() {
-        val missing = arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS).filterNot { has(it) }
+        val requested = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS)
+        if (android.os.Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = requested.filterNot { has(it) }
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 410)
     }
 
@@ -210,11 +212,11 @@ class MainActivity : Activity() {
     fun saveContact(name: String, number: String): Boolean {
         val cleanName = name.trim().take(100)
         val cleanNumber = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
-        if (cleanName.isBlank() || cleanNumber.isBlank() || cleanNumber.length > 20) return false
+        if (cleanNumber.isBlank() || cleanNumber.length > 20) return false
         return try {
             val intent = Intent(Intent.ACTION_INSERT).apply {
                 type = ContactsContract.Contacts.CONTENT_TYPE
-                putExtra(ContactsContract.Intents.Insert.NAME, cleanName)
+                if (cleanName.isNotBlank()) putExtra(ContactsContract.Intents.Insert.NAME, cleanName)
                 putExtra(ContactsContract.Intents.Insert.PHONE, cleanNumber)
                 putExtra(ContactsContract.Intents.Insert.PHONE_TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
             }
