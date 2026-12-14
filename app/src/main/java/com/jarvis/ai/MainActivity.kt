@@ -2,6 +2,10 @@ package com.jarvis.ai
 
 import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import androidx.core.app.NotificationCompat
 import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
@@ -21,7 +25,13 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 class MainActivity : Activity() {
-    companion object { const val ACTION_REQUEST_UNLOCK = "com.jarvis.ai.REQUEST_UNLOCK" }
+    companion object {
+        const val ACTION_REQUEST_UNLOCK = "com.jarvis.ai.REQUEST_UNLOCK"
+        const val ACTION_DIAL_FROM_VOICE = "com.jarvis.ai.DIAL_FROM_VOICE"
+        const val ACTION_SAVE_FROM_VOICE = "com.jarvis.ai.SAVE_FROM_VOICE"
+        const val EXTRA_VOICE_NUMBER = "voice_number"
+        const val EXTRA_VOICE_NAME = "voice_name"
+    }
     private lateinit var webView: WebView
     private var receiverRegistered = false
     private val host = "ais-dev-d7uuuexy5ziyyoyrqhexrr-792815373543.asia-northeast1.run.app"
@@ -69,6 +79,7 @@ class MainActivity : Activity() {
         webView = WebView(this)
         setContentView(webView)
         handleUnlockRequest(intent)
+        handleVoiceAction(intent)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
         webView.settings.mediaPlaybackRequiresUserGesture = false
@@ -109,6 +120,22 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleUnlockRequest(intent)
+        handleVoiceAction(intent)
+    }
+
+    private fun handleVoiceAction(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_DIAL_FROM_VOICE -> {
+                val number = intent.getStringExtra(EXTRA_VOICE_NUMBER).orEmpty()
+                if (number.isNotBlank()) dialNumber(number)
+            }
+            ACTION_SAVE_FROM_VOICE -> {
+                val number = intent.getStringExtra(EXTRA_VOICE_NUMBER).orEmpty()
+                val name = intent.getStringExtra(EXTRA_VOICE_NAME).orEmpty()
+                if (number.isNotBlank()) saveContact(name, number)
+            }
+        }
+        if (intent?.action == ACTION_DIAL_FROM_VOICE || intent?.action == ACTION_SAVE_FROM_VOICE) intent.action = null
     }
 
     private fun handleUnlockRequest(intent: Intent?) {
