@@ -19,3 +19,6 @@ window.JarvisNative exposes answerCall(), endCall(), goBack(), goHome(), recents
 
 
 Build dependencies include AndroidX Core KTX for runtime permission helpers.
+
+
+Build verification: AndroidX Core KTX is declared in the app module for ActivityCompat and ContextCompat.
