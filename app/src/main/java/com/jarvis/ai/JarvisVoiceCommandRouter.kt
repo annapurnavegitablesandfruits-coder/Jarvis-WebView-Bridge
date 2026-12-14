@@ -23,8 +23,8 @@ object JarvisVoiceCommandRouter {
             listOf("फोन अनलॉक", "मोबाईल अनलॉक", "unlock phone", "phone unlock").any { text.contains(it) } -> {
                 postVoiceAction(context, 7103, "Android अनलॉक", "लॉक स्क्रीनवर PIN किंवा बायोमेट्रिक वापरण्यासाठी येथे टॅप करा.", MainActivity.ACTION_REQUEST_UNLOCK, "", "")
             }
-            listOf("नंबर सेव्ह", "नंबर save", "save number", "contact save", "कॉन्टॅक्ट सेव्ह").any { text.contains(it) } -> saveNumber(context, text)
-            listOf("डायल", "कॉल कर", "फोन कर", "dial", "call").any { text.contains(it) } -> dialNumber(context, text)
+            listOf("नंबर सेव्ह", "नंबर save", "save number", "contact save", "कॉन्टॅक्ट सेव्ह", "नंबर जतन", "सेव्ह नंबर").any { text.contains(it) } -> saveNumber(context, text)
+            listOf("डायल", "कॉल कर", "कॉल करा", "फोन कर", "फोन करा", "फोन लाव", "फोन लावा", "कॉल लाव", "कॉल लावा", "डायल करा", "dial", "call", "call karo", "phone lagao").any { text.contains(it) } -> dialNumber(context, text)
         }
     }
 
@@ -59,7 +59,7 @@ object JarvisVoiceCommandRouter {
             postVoiceAction(context, NOTIFICATION_DIAL, "डायलर उघडा", "$number या नंबरवर कॉल करण्यासाठी येथे टॅप करा.", MainActivity.ACTION_DIAL_FROM_VOICE, number, "")
             return
         }
-        val name = text.replace(Regex("डायल|कॉल कर|फोन कर|ला कॉल|ला फोन|dial|call"), "").trim()
+        val name = text.replace(Regex("डायल करा|डायल|कॉल करा|कॉल कर|कॉल लावा|कॉल लाव|फोन करा|फोन कर|फोन लावा|फोन लाव|ला कॉल|ला फोन|dial|call karo|phone lagao|call"), "").trim()
         if (name.isBlank()) { sendStatus(context, "नंबर किंवा संपर्काचे नाव स्पष्ट सांगा."); return }
         try {
             context.contentResolver.query(
