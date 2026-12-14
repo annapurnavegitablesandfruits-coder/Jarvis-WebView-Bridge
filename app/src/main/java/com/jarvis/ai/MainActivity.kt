@@ -118,6 +118,13 @@ class MainActivity : Activity() {
         if (savedInstanceState == null) webView.loadUrl("https://$host/") else webView.restoreState(savedInstanceState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // If the user granted microphone access in Android Settings while JARVIS
+        // was paused, resume the foreground listener without requiring an app restart.
+        startListeningIfAllowed()
+    }
+
     override fun onPostResume() {
         super.onPostResume()
         if (pendingUnlock) {
