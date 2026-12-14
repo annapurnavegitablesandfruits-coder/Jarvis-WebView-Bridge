@@ -29,6 +29,7 @@ class MainActivity : Activity() {
         const val ACTION_REQUEST_UNLOCK = "com.jarvis.ai.REQUEST_UNLOCK"
         const val ACTION_DIAL_FROM_VOICE = "com.jarvis.ai.DIAL_FROM_VOICE"
         const val ACTION_SAVE_FROM_VOICE = "com.jarvis.ai.SAVE_FROM_VOICE"
+        const val ACTION_ENABLE_ADMIN_FROM_VOICE = "com.jarvis.ai.ENABLE_ADMIN_FROM_VOICE"
         const val EXTRA_VOICE_NUMBER = "voice_number"
         const val EXTRA_VOICE_NAME = "voice_name"
     }
