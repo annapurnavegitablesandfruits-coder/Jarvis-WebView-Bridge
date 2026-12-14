@@ -16,3 +16,6 @@ Microphone/camera need runtime permission. Call control depends on Android versi
 
 ## JavaScript bridge
 window.JarvisNative exposes answerCall(), endCall(), goBack(), goHome(), recents(), openNotifications(), clickTextOnScreen(label), tapPoint(x,y), openAccessibilitySettings(), showMessage(message).
+
+
+Build dependencies include AndroidX Core KTX for runtime permission helpers.
