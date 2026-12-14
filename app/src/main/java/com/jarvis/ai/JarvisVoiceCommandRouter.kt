@@ -40,8 +40,16 @@ object JarvisVoiceCommandRouter {
 
     private fun saveNumber(context: Context, text: String) {
         val number = extractNumber(text) ?: run { sendStatus(context, "सेव्ह करण्यासाठी नंबर स्पष्ट सांगा."); return }
-        val name = Regex("(?:नाव|name)\\s+(.+?)(?:\\s+(?:नंबर|number)|$)").find(text)?.groupValues?.get(1)?.trim()
-            ?: Regex("(?:सेव्ह कर|save|जतन कर)\\s+(.+?)\\s+(?:नंबर|number)").find(text)?.groupValues?.get(1)?.trim()
+        // Remove the spoken phone number before extracting the optional contact name.
+        // This prevents phrases such as "नंबर सेव्ह कर नाव शेखर 9876543210"
+        // from accidentally saving the digits as part of the contact name.
+        val textWithoutNumber = Regex("[+]?[0-9][0-9 ()-]{7,18}[0-9]")
+            .replace(text, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val name = Regex("(?:नाव|name)\\s+(.+?)(?:\\s+(?:नंबर|number)|$)")
+            .find(textWithoutNumber)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotBlank() }
         postVoiceAction(context, NOTIFICATION_SAVE, "संपर्क सेव्ह करा", "नंबर $number संपर्कांमध्ये सेव्ह करण्यासाठी येथे टॅप करा.", MainActivity.ACTION_SAVE_FROM_VOICE, number, name.orEmpty())
     }
 
