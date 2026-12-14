@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     }
     private lateinit var webView: WebView
     private var receiverRegistered = false
+    private var pendingUnlock = false
     private val host = "ais-dev-d7uuuexy5ziyyoyrqhexrr-792815373543.asia-northeast1.run.app"
 
     private val nativeEventReceiver = object : BroadcastReceiver() {
@@ -117,6 +118,14 @@ class MainActivity : Activity() {
         if (savedInstanceState == null) webView.loadUrl("https://$host/") else webView.restoreState(savedInstanceState)
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        if (pendingUnlock) {
+            pendingUnlock = false
+            performSystemUnlockRequest()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -143,18 +152,27 @@ class MainActivity : Activity() {
     private fun handleUnlockRequest(intent: Intent?) {
         if (intent?.action != ACTION_REQUEST_UNLOCK) return
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
-            if (keyguard.isKeyguardLocked) {
-                keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-                    override fun onDismissSucceeded() { showBridgeMessage("फोन अनलॉक झाला.") }
-                    override fun onDismissCancelled() { showBridgeMessage("अनलॉक रद्द झाले. PIN किंवा बायोमेट्रिक वापरा.") }
-                    override fun onDismissError() { showBridgeMessage("Android लॉक स्क्रीनवरून PIN किंवा बायोमेट्रिकने अनलॉक करा.") }
-                })
-            } else {
-                showBridgeMessage("फोन आधीच अनलॉक आहे.")
-            }
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            pendingUnlock = true
+        } else {
+            showBridgeMessage("Android लॉक स्क्रीनवरून PIN वापरून अनलॉक करा.")
         }
         intent.action = null
+    }
+
+    private fun performSystemUnlockRequest() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
+        val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        if (!keyguard.isKeyguardLocked) {
+            showBridgeMessage("फोन आधीच अनलॉक आहे.")
+            return
+        }
+        keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() { showBridgeMessage("फोन अनलॉक झाला.") }
+            override fun onDismissCancelled() { showBridgeMessage("अनलॉक रद्द झाले. PIN किंवा बायोमेट्रिक वापरा.") }
+            override fun onDismissError() { showBridgeMessage("Android लॉक स्क्रीनवरून PIN किंवा बायोमेट्रिकने अनलॉक करा.") }
+        })
     }
 
     private fun registerNativeReceiver() {
