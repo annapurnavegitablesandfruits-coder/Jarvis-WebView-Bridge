@@ -135,8 +135,9 @@ class MainActivity : Activity() {
                 val name = intent.getStringExtra(EXTRA_VOICE_NAME).orEmpty()
                 if (number.isNotBlank()) saveContact(name, number)
             }
+            ACTION_ENABLE_ADMIN_FROM_VOICE -> requestDeviceAdmin()
         }
-        if (intent?.action == ACTION_DIAL_FROM_VOICE || intent?.action == ACTION_SAVE_FROM_VOICE) intent.action = null
+        if (intent?.action == ACTION_DIAL_FROM_VOICE || intent?.action == ACTION_SAVE_FROM_VOICE || intent?.action == ACTION_ENABLE_ADMIN_FROM_VOICE) intent.action = null
     }
 
     private fun handleUnlockRequest(intent: Intent?) {
