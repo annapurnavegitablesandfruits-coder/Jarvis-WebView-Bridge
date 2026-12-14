@@ -21,7 +21,7 @@ object JarvisVoiceCommandRouter {
         when {
             listOf("फोन लॉक", "मोबाईल लॉक", "lock phone", "phone lock").any { text.contains(it) } -> lock(context)
             listOf("फोन अनलॉक", "मोबाईल अनलॉक", "unlock phone", "phone unlock").any { text.contains(it) } -> {
-                context.startActivity(Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_REQUEST_UNLOCK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                postVoiceAction(context, 7103, "Android अनलॉक", "लॉक स्क्रीनवर PIN किंवा बायोमेट्रिक वापरण्यासाठी येथे टॅप करा.", MainActivity.ACTION_REQUEST_UNLOCK, "", "")
             }
             listOf("नंबर सेव्ह", "नंबर save", "save number", "contact save", "कॉन्टॅक्ट सेव्ह").any { text.contains(it) } -> saveNumber(context, text)
             listOf("डायल", "कॉल कर", "फोन कर", "dial", "call").any { text.contains(it) } -> dialNumber(context, text)
@@ -34,8 +34,7 @@ object JarvisVoiceCommandRouter {
         if (manager.isAdminActive(admin)) {
             try { manager.lockNow() } catch (_: Exception) { sendStatus(context, "फोन लॉक करता आला नाही. Device Admin तपासा.") }
         } else {
-            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            sendStatus(context, "फोन लॉक करण्यासाठी JARVIS ला Device Admin परवानगी सक्रिय करा.")
+            postVoiceAction(context, 7104, "फोन लॉक परवानगी", "फोन लॉक करण्यासाठी Device Admin परवानगी उघडण्यासाठी येथे टॅप करा.", MainActivity.ACTION_ENABLE_ADMIN_FROM_VOICE, "", "")
         }
     }
 
