@@ -1,13 +1,19 @@
 package com.jarvis.ai
 
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
+import androidx.core.app.NotificationCompat
 
 object JarvisVoiceCommandRouter {
+    private const val CHANNEL_ID = "jarvis_voice_actions"
+    private const val NOTIFICATION_DIAL = 7101
+    private const val NOTIFICATION_SAVE = 7102
     private val digits = mapOf('०' to '0','१' to '1','२' to '2','३' to '3','४' to '4','५' to '5','६' to '6','७' to '7','८' to '8','९' to '9')
 
     fun handle(context: Context, spoken: String) {
@@ -23,10 +29,10 @@ object JarvisVoiceCommandRouter {
     }
 
     private fun lock(context: Context) {
-        val admin = ComponentName(context, JarvisDeviceAdminReceiver::class.java)
-        val manager = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val admin = android.content.ComponentName(context, JarvisDeviceAdminReceiver::class.java)
+        val manager = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
         if (manager.isAdminActive(admin)) {
-            try { manager.lockNow() } catch (_: Exception) {}
+            try { manager.lockNow() } catch (_: Exception) { sendStatus(context, "फोन लॉक करता आला नाही. Device Admin तपासा.") }
         } else {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             sendStatus(context, "फोन लॉक करण्यासाठी JARVIS ला Device Admin परवानगी सक्रिय करा.")
@@ -37,22 +43,13 @@ object JarvisVoiceCommandRouter {
         val number = extractNumber(text) ?: run { sendStatus(context, "सेव्ह करण्यासाठी नंबर स्पष्ट सांगा."); return }
         val name = Regex("(?:नाव|name)\\s+(.+?)(?:\\s+(?:नंबर|number)|$)").find(text)?.groupValues?.get(1)?.trim()
             ?: Regex("(?:सेव्ह कर|save|जतन कर)\\s+(.+?)\\s+(?:नंबर|number)").find(text)?.groupValues?.get(1)?.trim()
-        try {
-            val intent = Intent(Intent.ACTION_INSERT).apply {
-                type = ContactsContract.Contacts.CONTENT_TYPE
-                if (!name.isNullOrBlank()) putExtra(ContactsContract.Intents.Insert.NAME, name.take(80))
-                putExtra(ContactsContract.Intents.Insert.PHONE, number)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        } catch (_: Exception) { sendStatus(context, "Contacts उघडता आले नाहीत.") }
+        postVoiceAction(context, NOTIFICATION_SAVE, "संपर्क सेव्ह करा", "नंबर $number संपर्कांमध्ये सेव्ह करण्यासाठी येथे टॅप करा.", MainActivity.ACTION_SAVE_FROM_VOICE, number, name.orEmpty())
     }
 
     private fun dialNumber(context: Context, text: String) {
         val number = extractNumber(text)
         if (number != null) {
-            try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            catch (_: Exception) { sendStatus(context, "डायलर उघडता आला नाही.") }
+            postVoiceAction(context, NOTIFICATION_DIAL, "डायलर उघडा", "$number या नंबरवर कॉल करण्यासाठी येथे टॅप करा.", MainActivity.ACTION_DIAL_FROM_VOICE, number, "")
             return
         }
         val name = text.replace(Regex("डायल|कॉल कर|फोन कर|ला कॉल|ला फोन|dial|call"), "").trim()
@@ -67,10 +64,42 @@ object JarvisVoiceCommandRouter {
             )?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val found = cursor.getString(0)
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", found, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    postVoiceAction(context, NOTIFICATION_DIAL, "डायलर उघडा", "$name यांना कॉल करण्यासाठी येथे टॅप करा.", MainActivity.ACTION_DIAL_FROM_VOICE, found, "")
                 } else sendStatus(context, "$name नावाचा संपर्क सापडला नाही.")
             } ?: sendStatus(context, "Contacts मधून संपर्क शोधता आला नाही.")
+        } catch (_: SecurityException) {
+            sendStatus(context, "संपर्क शोधण्यासाठी Contacts परवानगी द्या.")
         } catch (_: Exception) { sendStatus(context, "संपर्क शोधताना अडचण आली.") }
+    }
+
+    private fun postVoiceAction(context: Context, id: Int, title: String, message: String, action: String, number: String, name: String) {
+        try {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "JARVIS voice actions", NotificationManager.IMPORTANCE_HIGH))
+            }
+            val intent = Intent(context, MainActivity::class.java).apply {
+                this.action = action
+                putExtra(MainActivity.EXTRA_VOICE_NUMBER, number)
+                putExtra(MainActivity.EXTRA_VOICE_NAME, name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+            manager.notify(id, notification)
+        } catch (_: SecurityException) {
+            sendStatus(context, "ही कृती सुरू करण्यासाठी JARVIS च्या Notifications परवानगी द्या.")
+        } catch (_: Exception) {
+            sendStatus(context, "कृतीची सूचना दाखवता आली नाही. JARVIS उघडून पुन्हा प्रयत्न करा.")
+        }
     }
 
     private fun extractNumber(text: String): String? {
