@@ -52,7 +52,15 @@ class MainActivity : Activity() {
             }
         }
         askPermissions()
+        startListeningIfAllowed()
         if (savedInstanceState == null) webView.loadUrl("https://$host/") else webView.restoreState(savedInstanceState)
+    }
+
+    private fun startListeningIfAllowed() {
+        if (has(Manifest.permission.RECORD_AUDIO)) {
+            try { ContextCompat.startForegroundService(this, Intent(this, JarvisListeningService::class.java)) }
+            catch (_: Exception) { Toast.makeText(this, "बॅकग्राउंड ऐकणे सुरू झाले नाही. JARVIS पुन्हा उघडा.", Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
@@ -65,6 +73,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
         super.onRequestPermissionsResult(r, p, g)
         if (r == 410 && g.any { it != PackageManager.PERMISSION_GRANTED }) Toast.makeText(this, "काही परवानग्या दिलेल्या नाहीत. संबंधित सुविधा उपलब्ध नसू शकते.", Toast.LENGTH_LONG).show()
+        if (r == 410) startListeningIfAllowed()
     }
 
     fun openApp(packageName: String): Boolean {
