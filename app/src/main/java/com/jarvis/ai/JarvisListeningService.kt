@@ -65,6 +65,7 @@ class JarvisListeningService : Service() {
                         val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                         if (phrase.isNotBlank()) {
                             sendBroadcast(Intent(ACTION_RECOGNIZED).setPackage(packageName).putExtra(EXTRA_TEXT, phrase))
+                            JarvisVoiceCommandRouter.handle(this@JarvisListeningService, phrase)
                         }
                         scheduleRestart()
                     }
