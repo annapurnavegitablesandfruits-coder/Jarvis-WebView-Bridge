@@ -35,9 +35,12 @@ object JarvisVoiceCommandRouter {
 
     private fun saveNumber(context: Context, text: String) {
         val number = extractNumber(text) ?: run { sendStatus(context, "सेव्ह करण्यासाठी नंबर स्पष्ट सांगा."); return }
+        val name = Regex("(?:नाव|name)\\s+(.+?)(?:\\s+(?:नंबर|number)|$)").find(text)?.groupValues?.get(1)?.trim()
+            ?: Regex("(?:सेव्ह कर|save|जतन कर)\\s+(.+?)\\s+(?:नंबर|number)").find(text)?.groupValues?.get(1)?.trim()
         try {
             val intent = Intent(Intent.ACTION_INSERT).apply {
                 type = ContactsContract.Contacts.CONTENT_TYPE
+                if (!name.isNullOrBlank()) putExtra(ContactsContract.Intents.Insert.NAME, name.take(80))
                 putExtra(ContactsContract.Intents.Insert.PHONE, number)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -46,9 +49,28 @@ object JarvisVoiceCommandRouter {
     }
 
     private fun dialNumber(context: Context, text: String) {
-        val number = extractNumber(text) ?: return
-        try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        catch (_: Exception) { sendStatus(context, "डायलर उघडता आला नाही.") }
+        val number = extractNumber(text)
+        if (number != null) {
+            try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (_: Exception) { sendStatus(context, "डायलर उघडता आला नाही.") }
+            return
+        }
+        val name = text.replace(Regex("डायल|कॉल कर|फोन कर|ला कॉल|ला फोन|dial|call"), "").trim()
+        if (name.isBlank()) { sendStatus(context, "नंबर किंवा संपर्काचे नाव स्पष्ट सांगा."); return }
+        try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+                arrayOf("%$name%"),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val found = cursor.getString(0)
+                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", found, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else sendStatus(context, "$name नावाचा संपर्क सापडला नाही.")
+            } ?: sendStatus(context, "Contacts मधून संपर्क शोधता आला नाही.")
+        } catch (_: Exception) { sendStatus(context, "संपर्क शोधताना अडचण आली.") }
     }
 
     private fun extractNumber(text: String): String? {
