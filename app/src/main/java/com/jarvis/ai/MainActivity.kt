@@ -204,7 +204,7 @@ class MainActivity : Activity() {
     private fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
     private fun askPermissions() {
-        val requested = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS)
+        val requested = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
         if (android.os.Build.VERSION.SDK_INT >= 33) requested.add(Manifest.permission.POST_NOTIFICATIONS)
         val missing = requested.filterNot { has(it) }
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 410)
@@ -236,21 +236,8 @@ class MainActivity : Activity() {
     }
 
 
-    fun saveContact(name: String, number: String): Boolean {
-        val cleanName = name.trim().take(100)
-        val cleanNumber = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
-        if (cleanNumber.isBlank() || cleanNumber.length > 20) return false
-        return try {
-            val intent = Intent(Intent.ACTION_INSERT).apply {
-                type = ContactsContract.Contacts.CONTENT_TYPE
-                if (cleanName.isNotBlank()) putExtra(ContactsContract.Intents.Insert.NAME, cleanName)
-                putExtra(ContactsContract.Intents.Insert.PHONE, cleanNumber)
-                putExtra(ContactsContract.Intents.Insert.PHONE_TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
-            }
-            startActivity(intent)
-            true
-        } catch (_: Exception) { false }
-    }
+    fun saveContact(name: String, number: String): Boolean =
+        JarvisVoiceCommandRouter.saveContact(this, name, number)
 
     fun dialContact(name: String): Boolean {
         if (!has(Manifest.permission.READ_CONTACTS) || name.isBlank()) return false
