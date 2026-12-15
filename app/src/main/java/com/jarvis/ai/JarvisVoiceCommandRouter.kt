@@ -4,6 +4,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ContentProviderOperation
+import android.content.pm.PackageManager
+import android.Manifest
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -50,7 +54,49 @@ object JarvisVoiceCommandRouter {
         val name = Regex("(?:नाव|name)\\s+(.+?)(?:\\s+(?:नंबर|number)|$)")
             .find(textWithoutNumber)?.groupValues?.get(1)?.trim()
             ?.takeIf { it.isNotBlank() }
-        postVoiceAction(context, NOTIFICATION_SAVE, "संपर्क सेव्ह करा", "नंबर $number संपर्कांमध्ये सेव्ह करण्यासाठी येथे टॅप करा.", MainActivity.ACTION_SAVE_FROM_VOICE, number, name.orEmpty())
+        if (saveContact(context, name.orEmpty(), number)) {
+            sendStatus(context, if (name.isNullOrBlank()) "$number हा नंबर संपर्कांमध्ये सेव्ह केला." else "$name यांचा नंबर संपर्कांमध्ये सेव्ह केला.")
+        }
+    }
+
+    fun saveContact(context: Context, name: String, number: String): Boolean {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            sendStatus(context, "संपर्क सेव्ह करण्यासाठी Contacts write परवानगी द्या.")
+            return false
+        }
+        val cleanNumber = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
+        if (cleanNumber.isBlank() || cleanNumber.length > 20) {
+            sendStatus(context, "फोन नंबर योग्य नाही.")
+            return false
+        }
+        val cleanName = name.trim().take(100).ifBlank { cleanNumber }
+        return try {
+            val ops = arrayListOf(
+                ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                    .build(),
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, cleanName)
+                    .build(),
+                ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                    .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, cleanNumber)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE)
+                    .build()
+            )
+            context.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            true
+        } catch (_: SecurityException) {
+            sendStatus(context, "Contacts परवानगी मिळाली नाही. Settings मध्ये परवानगी तपासा.")
+            false
+        } catch (_: Exception) {
+            sendStatus(context, "संपर्क सेव्ह करता आला नाही. पुन्हा प्रयत्न करा.")
+            false
+        }
     }
 
     private fun dialNumber(context: Context, text: String) {
