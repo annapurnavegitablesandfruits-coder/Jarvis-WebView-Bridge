@@ -2,27 +2,29 @@ package com.jarvis.ai
 
 import android.Manifest
 import android.app.Activity
-import android.app.PendingIntent
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import androidx.core.app.NotificationCompat
 import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
-import android.provider.ContactsContract
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.webkit.*
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import org.json.JSONObject
 
 class MainActivity : Activity() {
     companion object {
@@ -33,44 +35,27 @@ class MainActivity : Activity() {
         const val EXTRA_VOICE_NUMBER = "voice_number"
         const val EXTRA_VOICE_NAME = "voice_name"
     }
-    private lateinit var webView: WebView
+
+    private lateinit var root: LinearLayout
+    private lateinit var conversation: LinearLayout
+    private lateinit var statusText: TextView
+    private lateinit var input: EditText
     private var receiverRegistered = false
     private var pendingUnlock = false
-    private val host = "ais-dev-d7uuuexy5ziyyoyrqhexrr-792815373543.asia-northeast1.run.app"
 
-    private val nativeEventReceiver = object : BroadcastReceiver() {
+    private val eventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
-            val type: String
-            val payload = JSONObject()
+            val message = intent.getStringExtra(JarvisListeningService.EXTRA_TEXT).orEmpty()
             when (intent.action) {
                 JarvisListeningService.ACTION_RECOGNIZED -> {
-                    type = "speech"
-                    payload.put("text", intent.getStringExtra(JarvisListeningService.EXTRA_TEXT).orEmpty())
+                    if (message.isNotBlank()) addMessage("तुम्ही", message, false)
+                    statusText.text = "ऐकत आहे · मराठी"
                 }
-                JarvisListeningService.ACTION_PARTIAL -> {
-                    type = "speech-partial"
-                    payload.put("text", intent.getStringExtra(JarvisListeningService.EXTRA_TEXT).orEmpty())
-                }
+                JarvisListeningService.ACTION_PARTIAL -> statusText.text = "ऐकत आहे: $message"
                 JarvisListeningService.ACTION_STATUS -> {
-                    type = "speech-status"
-                    payload.put("text", intent.getStringExtra(JarvisListeningService.EXTRA_TEXT).orEmpty())
-                }
-                JarvisNotificationListener.ACTION_NOTIFICATION -> {
-                    type = "notification"
-                    payload.put("packageName", intent.getStringExtra(JarvisNotificationListener.EXTRA_PACKAGE).orEmpty())
-                    payload.put("title", intent.getStringExtra(JarvisNotificationListener.EXTRA_TITLE).orEmpty())
-                    payload.put("text", intent.getStringExtra(JarvisNotificationListener.EXTRA_TEXT).orEmpty())
-                    payload.put("postedAt", intent.getLongExtra(JarvisNotificationListener.EXTRA_POST_TIME, 0L))
-                }
-                else -> return
-            }
-            val detail = JSONObject().put("type", type).put("data", payload)
-            val js = "window.dispatchEvent(new CustomEvent('jarvis:native-event',{detail:$detail}));" +
-                "if(window.jarvisOnNativeEvent){window.jarvisOnNativeEvent($detail);}"
-            runOnUiThread {
-                if (::webView.isInitialized && webView.url?.startsWith("https://$host") == true) {
-                    webView.evaluateJavascript(js, null)
+                    statusText.text = message
+                    if (message.isNotBlank() && message != "ऐकण्यासाठी तयार") addMessage("JARVIS", message, true)
                 }
             }
         }
@@ -78,51 +63,154 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        webView = WebView(this)
-        setContentView(webView)
-        handleUnlockRequest(intent)
+        window.statusBarColor = Color.rgb(8, 12, 18)
+        window.navigationBarColor = Color.rgb(8, 12, 18)
+        buildNativeScreen()
+        registerEvents()
         handleVoiceAction(intent)
-        webView.settings.javaScriptEnabled = true
-        webView.settings.domStorageEnabled = true
-        webView.settings.mediaPlaybackRequiresUserGesture = false
-        webView.settings.allowFileAccess = false
-        webView.settings.allowContentAccess = false
-        webView.addJavascriptInterface(JarvisNativeBridge(this), "JarvisNative")
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val u = request.url
-                if (u.scheme == "https" && u.host == host) return false
-                if (u.scheme == "https" || u.scheme == "http") startActivity(Intent(Intent.ACTION_VIEW, u))
-                return true
-            }
-        }
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    val trusted = request.origin.scheme == "https" && request.origin.host == host
-                    val allowed = request.resources.filter {
-                        when (it) {
-                            PermissionRequest.RESOURCE_AUDIO_CAPTURE -> has(Manifest.permission.RECORD_AUDIO)
-                            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> has(Manifest.permission.CAMERA)
-                            else -> false
-                        }
-                    }
-                    if (trusted && allowed.size == request.resources.size && allowed.isNotEmpty()) request.grant(allowed.toTypedArray())
-                    else { request.deny(); askPermissions() }
-                }
-            }
-        }
-        registerNativeReceiver()
+        handleUnlockRequest(intent)
         askPermissions()
-        startListeningIfAllowed()
-        if (savedInstanceState == null) webView.loadUrl("https://$host/") else webView.restoreState(savedInstanceState)
+    }
+
+    private fun buildNativeScreen() {
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(14))
+            setBackgroundColor(Color.rgb(8, 12, 18))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val avatar = TextView(this).apply {
+            text = "J"
+            textSize = 27f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setBackgroundColor(Color.rgb(20, 130, 91))
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+        }
+        header.addView(avatar)
+        val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(13), 0, 0, 0) }
+        titleBox.addView(label("JARVIS", 23f, Color.WHITE, true))
+        titleBox.addView(label("तुमचा वैयक्तिक AI सहाय्यक", 13f, Color.rgb(155, 170, 184), false))
+        header.addView(titleBox)
+        root.addView(header)
+
+        statusText = label("SYSTEM READY · मराठी", 13f, Color.rgb(89, 220, 164), true)
+        statusText.setPadding(0, dp(18), 0, dp(14))
+        root.addView(statusText)
+
+        val info = label("मी तुमचा आवाज ऐकण्यासाठी आणि फोनवरील परवानगी असलेल्या कृती करण्यासाठी तयार आहे.", 15f, Color.rgb(215, 224, 232), false)
+        info.setPadding(dp(14), dp(14), dp(14), dp(14))
+        info.setBackgroundColor(Color.rgb(19, 29, 39))
+        root.addView(info)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        }
+        conversation = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(14)) }
+        scroll.addView(conversation)
+        root.addView(scroll)
+
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        input = EditText(this).apply {
+            hint = "इथे संदेश लिहा…"
+            setHintTextColor(Color.rgb(130, 145, 160))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setSingleLine(true)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setBackgroundColor(Color.rgb(25, 36, 48))
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+        }
+        controls.addView(input)
+        val send = Button(this).apply {
+            text = "पाठवा"
+            setOnClickListener { sendTypedCommand() }
+        }
+        controls.addView(send)
+        root.addView(controls)
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) }
+        actions.addView(actionButton("🎙 ऐकणे सुरू", 1f) { startListening() })
+        actions.addView(actionButton("फोन लॉक", 1f) { if (!lockPhone()) Toast.makeText(this, "Device Admin परवानगी आवश्यक आहे.", Toast.LENGTH_LONG).show() })
+        root.addView(actions)
+        val settings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        settings.addView(actionButton("Accessibility", 1f) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
+        settings.addView(actionButton("Notification Access", 1f) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) })
+        root.addView(settings)
+
+        setContentView(root)
+        addMessage("JARVIS", "नमस्कार! मी तयार आहे. मला मराठीत सांगा.", true)
+    }
+
+    private fun sendTypedCommand() {
+        val phrase = input.text.toString().trim()
+        if (phrase.isBlank()) return
+        input.setText("")
+        addMessage("तुम्ही", phrase, false)
+        JarvisVoiceCommandRouter.handle(this, phrase)
+        if (!isPhoneCommand(phrase)) {
+            addMessage("JARVIS", "फोनवरील स्थानिक आदेशांसाठी मी तयार आहे. सामान्य AI संभाषणासाठी स्वतंत्र AI सेवा जोडण्याचे काम अजून बाकी आहे.", true)
+        } else {
+            addMessage("JARVIS", "तुमचा आदेश तपासत आहे.", true)
+        }
+    }
+
+    private fun isPhoneCommand(s: String): Boolean {
+        val t = s.lowercase()
+        return listOf("कॉल", "फोन", "डायल", "नंबर सेव्ह", "सेव्ह नंबर", "lock", "लॉक", "अनलॉक", "save number", "dial", "call").any { t.contains(it) }
+    }
+
+    private fun addMessage(who: String, message: String, assistant: Boolean) {
+        if (!::conversation.isInitialized || message.isBlank()) return
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            setBackgroundColor(if (assistant) Color.rgb(20, 42, 39) else Color.rgb(27, 38, 51))
+            val lp = LinearLayout.LayoutParams(-1, -2)
+            lp.bottomMargin = dp(9)
+            layoutParams = lp
+        }
+        card.addView(label(who, 12f, if (assistant) Color.rgb(100, 225, 170) else Color.rgb(130, 185, 245), true))
+        val body = label(message, 15f, Color.WHITE, false)
+        body.setPadding(0, dp(4), 0, 0)
+        card.addView(body)
+        conversation.addView(card)
+    }
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean): TextView =
+        TextView(this).apply { text = value; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD }
+
+    private fun actionButton(caption: String, weight: Float, action: () -> Unit): Button =
+        Button(this).apply { text = caption; textSize = 11f; layoutParams = LinearLayout.LayoutParams(0, dp(48), weight).apply { setMargins(dp(3), dp(2), dp(3), dp(2)) }; setOnClickListener { action() } }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun registerEvents() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(JarvisListeningService.ACTION_RECOGNIZED)
+            addAction(JarvisListeningService.ACTION_PARTIAL)
+            addAction(JarvisListeningService.ACTION_STATUS)
+        }
+        ContextCompat.registerReceiver(this, eventReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiverRegistered = true
+    }
+
+    private fun startListening() {
+        if (!has(Manifest.permission.RECORD_AUDIO)) { askPermissions(); return }
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, JarvisListeningService::class.java))
+            statusText.text = "MICROPHONE ACTIVE · मराठी"
+        } catch (_: Exception) {
+            statusText.text = "मायक्रोफोन सेवा सुरू झाली नाही."
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        // If the user granted microphone access in Android Settings while JARVIS
-        // was paused, resume the foreground listener without requiring an app restart.
-        startListeningIfAllowed()
+        if (::statusText.isInitialized && has(Manifest.permission.RECORD_AUDIO)) startListening()
     }
 
     override fun onPostResume() {
@@ -136,24 +224,17 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleUnlockRequest(intent)
         handleVoiceAction(intent)
+        handleUnlockRequest(intent)
     }
 
     private fun handleVoiceAction(intent: Intent?) {
         when (intent?.action) {
-            ACTION_DIAL_FROM_VOICE -> {
-                val number = intent.getStringExtra(EXTRA_VOICE_NUMBER).orEmpty()
-                if (number.isNotBlank()) dialNumber(number)
-            }
-            ACTION_SAVE_FROM_VOICE -> {
-                val number = intent.getStringExtra(EXTRA_VOICE_NUMBER).orEmpty()
-                val name = intent.getStringExtra(EXTRA_VOICE_NAME).orEmpty()
-                if (number.isNotBlank()) saveContact(name, number)
-            }
+            ACTION_DIAL_FROM_VOICE -> intent.getStringExtra(EXTRA_VOICE_NUMBER)?.let { dialNumber(it) }
+            ACTION_SAVE_FROM_VOICE -> saveContact(intent.getStringExtra(EXTRA_VOICE_NAME).orEmpty(), intent.getStringExtra(EXTRA_VOICE_NUMBER).orEmpty())
             ACTION_ENABLE_ADMIN_FROM_VOICE -> requestDeviceAdmin()
         }
-        if (intent?.action == ACTION_DIAL_FROM_VOICE || intent?.action == ACTION_SAVE_FROM_VOICE || intent?.action == ACTION_ENABLE_ADMIN_FROM_VOICE) intent.action = null
+        if (intent?.action in listOf(ACTION_DIAL_FROM_VOICE, ACTION_SAVE_FROM_VOICE, ACTION_ENABLE_ADMIN_FROM_VOICE)) intent.action = null
     }
 
     private fun handleUnlockRequest(intent: Intent?) {
@@ -162,46 +243,19 @@ class MainActivity : Activity() {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
             pendingUnlock = true
-        } else {
-            showBridgeMessage("Android लॉक स्क्रीनवरून PIN वापरून अनलॉक करा.")
         }
         intent.action = null
     }
 
     private fun performSystemUnlockRequest() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
         val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
-        if (!keyguard.isKeyguardLocked) {
-            showBridgeMessage("फोन आधीच अनलॉक आहे.")
-            return
-        }
+        if (!keyguard.isKeyguardLocked) { addMessage("JARVIS", "फोन आधीच अनलॉक आहे.", true); return }
         keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() { showBridgeMessage("फोन अनलॉक झाला.") }
-            override fun onDismissCancelled() { showBridgeMessage("अनलॉक रद्द झाले. PIN किंवा बायोमेट्रिक वापरा.") }
-            override fun onDismissError() { showBridgeMessage("Android लॉक स्क्रीनवरून PIN किंवा बायोमेट्रिकने अनलॉक करा.") }
+            override fun onDismissSucceeded() { addMessage("JARVIS", "फोन अनलॉक झाला.", true) }
+            override fun onDismissCancelled() { addMessage("JARVIS", "अनलॉक रद्द झाले. PIN किंवा बायोमेट्रिक वापरा.", true) }
+            override fun onDismissError() { addMessage("JARVIS", "Android लॉक स्क्रीनवरून PIN किंवा बायोमेट्रिकने अनलॉक करा.", true) }
         })
     }
-
-    private fun registerNativeReceiver() {
-        if (receiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(JarvisListeningService.ACTION_RECOGNIZED)
-            addAction(JarvisListeningService.ACTION_PARTIAL)
-            addAction(JarvisListeningService.ACTION_STATUS)
-            addAction(JarvisNotificationListener.ACTION_NOTIFICATION)
-        }
-        ContextCompat.registerReceiver(this, nativeEventReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        receiverRegistered = true
-    }
-
-    private fun startListeningIfAllowed() {
-        if (has(Manifest.permission.RECORD_AUDIO)) {
-            try { ContextCompat.startForegroundService(this, Intent(this, JarvisListeningService::class.java)) }
-            catch (_: Exception) { Toast.makeText(this, "बॅकग्राउंड ऐकणे सुरू झाले नाही. JARVIS पुन्हा उघडा.", Toast.LENGTH_LONG).show() }
-        }
-    }
-
-    private fun has(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
     private fun askPermissions() {
         val requested = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
@@ -210,57 +264,28 @@ class MainActivity : Activity() {
         if (missing.isNotEmpty()) ActivityCompat.requestPermissions(this, missing.toTypedArray(), 410)
     }
 
-    override fun onRequestPermissionsResult(r: Int, p: Array<out String>, g: IntArray) {
-        super.onRequestPermissionsResult(r, p, g)
-        if (r == 410 && g.any { it != PackageManager.PERMISSION_GRANTED }) Toast.makeText(this, "काही परवानग्या दिलेल्या नाहीत. संबंधित सुविधा उपलब्ध नसू शकते.", Toast.LENGTH_LONG).show()
-        if (r == 410) startListeningIfAllowed()
-    }
+    private fun has(permission: String) = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    fun openApp(packageName: String): Boolean {
-        if (!packageName.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) return false
-        return try {
-            val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startActivity(launch)
-            true
-        } catch (_: Exception) { false }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 410) {
+            if (grantResults.any { it != PackageManager.PERMISSION_GRANTED }) Toast.makeText(this, "काही परवानग्या दिलेल्या नाहीत. संबंधित सुविधा चालणार नाही.", Toast.LENGTH_LONG).show()
+            if (has(Manifest.permission.RECORD_AUDIO)) startListening()
+        }
     }
 
     fun dialNumber(number: String): Boolean {
         val cleaned = number.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
         if (cleaned.isBlank() || cleaned.length > 20) return false
-        return try {
-            startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", cleaned, null)))
-            true
-        } catch (_: Exception) { false }
+        return try { startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", cleaned, null))); true } catch (_: Exception) { false }
     }
 
-
-    fun saveContact(name: String, number: String): Boolean =
-        JarvisVoiceCommandRouter.saveContact(this, name, number)
-
-    fun dialContact(name: String): Boolean {
-        if (!has(Manifest.permission.READ_CONTACTS) || name.isBlank()) return false
-        return try {
-            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
-                arrayOf("%${name.take(80)}%"),
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
-                if (!cursor.moveToFirst()) return false
-                dialNumber(cursor.getString(0) ?: return false)
-            } ?: false
-        } catch (_: Exception) { false }
-    }
+    fun saveContact(name: String, number: String): Boolean = JarvisVoiceCommandRouter.saveContact(this, name, number)
 
     fun requestDeviceAdmin() {
         val component = ComponentName(this, JarvisDeviceAdminReceiver::class.java)
         val manager = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        if (!manager.isAdminActive(component)) {
-            startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
-                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "JARVIS ला तुमच्या सांगण्यावरून फोन लॉक करण्याची परवानगी द्या."))
-        }
+        if (!manager.isAdminActive(component)) startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component))
     }
 
     fun lockPhone(): Boolean {
@@ -270,74 +295,11 @@ class MainActivity : Activity() {
         return try { manager.lockNow(); true } catch (_: Exception) { false }
     }
 
-    fun showUnlockScreen(): Boolean = try {
-        startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        true
-    } catch (_: Exception) { false }
-
-    fun composeSms(number: String, message: String): Boolean {
-        val cleaned = number.filter { it.isDigit() || it == '+' }
-        if (cleaned.isBlank() || cleaned.length > 20) return false
-        return try {
-            startActivity(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", cleaned, null)).putExtra("sms_body", message.take(2000)))
-            true
-        } catch (_: Exception) { false }
-    }
-
-    fun composeWhatsApp(number: String, message: String): Boolean {
-        val digits = number.filter { it.isDigit() }
-        if (digits.length !in 10..15 || message.isBlank()) return false
-        return try {
-            val uri = Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message.take(2000)))
-            startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp"))
-            true
-        } catch (_: Exception) { false }
-    }
-
-    fun openCamera(): Boolean = try {
-        startActivity(Intent("android.media.action.IMAGE_CAPTURE"))
-        true
-    } catch (_: Exception) { false }
-
-    fun goBackFromBridge() { runOnUiThread { if (webView.canGoBack()) webView.goBack() else finish() } }
-    fun openAccessibilitySettings() { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-    fun openNotificationAccessSettings() { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-    fun showBridgeMessage(m: String) { runOnUiThread { Toast.makeText(this, m.take(180), Toast.LENGTH_SHORT).show() } }
-
     override fun onDestroy() {
-        if (receiverRegistered) {
-            try { unregisterReceiver(nativeEventReceiver) } catch (_: Exception) {}
-            receiverRegistered = false
-        }
-        if (::webView.isInitialized) webView.destroy()
+        if (receiverRegistered) { try { unregisterReceiver(eventReceiver) } catch (_: Exception) {}; receiverRegistered = false }
         super.onDestroy()
     }
 
-    override fun onSaveInstanceState(out: Bundle) { webView.saveState(out); super.onSaveInstanceState(out) }
-    @Deprecated("Deprecated") override fun onBackPressed() { if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed() }
-}
-
-class JarvisNativeBridge(private val a: MainActivity) {
-    @JavascriptInterface fun answerCall(): Boolean = JarvisAccessibilityService.instance?.answerIncomingCall() ?: false
-    @JavascriptInterface fun endCall(): Boolean = JarvisAccessibilityService.instance?.endActiveCall() ?: false
-    @JavascriptInterface fun goBack(): Boolean { a.goBackFromBridge(); return true }
-    @JavascriptInterface fun goHome(): Boolean = JarvisAccessibilityService.instance?.performGlobalNav(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME) ?: false
-    @JavascriptInterface fun recents(): Boolean = JarvisAccessibilityService.instance?.performGlobalNav(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS) ?: false
-    @JavascriptInterface fun openNotifications(): Boolean = JarvisAccessibilityService.instance?.performGlobalNav(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) ?: false
-    @JavascriptInterface fun clickTextOnScreen(label: String): Boolean = JarvisAccessibilityService.instance?.clickTextOnScreen(label.take(100)) ?: false
-    @JavascriptInterface fun tapPoint(x: Int, y: Int): Boolean = JarvisAccessibilityService.instance?.tapPoint(x, y) ?: false
-    @JavascriptInterface fun typeText(text: String): Boolean = JarvisAccessibilityService.instance?.typeText(text.take(2000)) ?: false
-    @JavascriptInterface fun openApp(packageName: String): Boolean = a.openApp(packageName)
-    @JavascriptInterface fun dialNumber(number: String): Boolean = a.dialNumber(number)
-    @JavascriptInterface fun saveContact(name: String, number: String): Boolean = a.saveContact(name, number)
-    @JavascriptInterface fun dialContact(name: String): Boolean = a.dialContact(name)
-    @JavascriptInterface fun lockPhone(): Boolean = a.lockPhone()
-    @JavascriptInterface fun requestDeviceAdmin() { a.runOnUiThread { a.requestDeviceAdmin() } }
-    @JavascriptInterface fun showUnlockScreen(): Boolean = a.showUnlockScreen()
-    @JavascriptInterface fun composeSms(number: String, message: String): Boolean = a.composeSms(number, message)
-    @JavascriptInterface fun composeWhatsApp(number: String, message: String): Boolean = a.composeWhatsApp(number, message)
-    @JavascriptInterface fun openCamera(): Boolean = a.openCamera()
-    @JavascriptInterface fun openAccessibilitySettings() { a.runOnUiThread { a.openAccessibilitySettings() } }
-    @JavascriptInterface fun openNotificationAccessSettings() { a.runOnUiThread { a.openNotificationAccessSettings() } }
-    @JavascriptInterface fun showMessage(message: String) { a.showBridgeMessage(message) }
+    @Deprecated("Deprecated")
+    override fun onBackPressed() { super.onBackPressed() }
 }
