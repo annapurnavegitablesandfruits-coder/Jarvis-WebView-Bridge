@@ -234,7 +234,7 @@ class MainActivity : Activity() {
             ACTION_SAVE_FROM_VOICE -> saveContact(intent.getStringExtra(EXTRA_VOICE_NAME).orEmpty(), intent.getStringExtra(EXTRA_VOICE_NUMBER).orEmpty())
             ACTION_ENABLE_ADMIN_FROM_VOICE -> requestDeviceAdmin()
         }
-        if (intent?.action in listOf(ACTION_DIAL_FROM_VOICE, ACTION_SAVE_FROM_VOICE, ACTION_ENABLE_ADMIN_FROM_VOICE)) intent.action = null
+        if (intent != null && intent.action in listOf(ACTION_DIAL_FROM_VOICE, ACTION_SAVE_FROM_VOICE, ACTION_ENABLE_ADMIN_FROM_VOICE)) intent.action = null
     }
 
     private fun handleUnlockRequest(intent: Intent?) {
